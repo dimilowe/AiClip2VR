@@ -1,0 +1,164 @@
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const status = $('status');
+$('toggle-panel').onclick = () => {
+  const expanded = document.querySelector('.panel').classList.toggle('expanded');
+  $('toggle-panel').setAttribute('aria-expanded', String(expanded));
+  $('toggle-panel').textContent = expanded ? 'Hide controls' : 'Scene controls';
+};
+const diagnostics = window.sceneLab = {ready:false, errors:[]};
+try {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#333b40');
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local-floor');
+  $('viewport').appendChild(renderer.domElement);
+  renderer.domElement.setAttribute('aria-label', 'Drag to explore the Chunin exam room');
+  renderer.domElement.tabIndex = 0;
+  const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, .025, 150);
+  const rig = new THREE.Group();
+  rig.add(camera);
+  scene.add(rig);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.minDistance = .35;
+  controls.maxDistance = 24;
+  controls.maxPolarAngle = Math.PI * .96;
+  scene.add(new THREE.HemisphereLight(0xe4f2ff, 0x8b7562, 2.4));
+  const sun = new THREE.DirectionalLight(0xffe0b0, 2.5);
+  sun.position.set(4, 8, 5);
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xc6deff, 1);
+  fill.position.set(-4, 3, -4);
+  scene.add(fill);
+  const loader = new GLTFLoader();
+  const [roomGLTF, characterGLTF] = await Promise.all([
+    loader.loadAsync('/assets/environment/naruto_sala_examen_chunnin.glb'),
+    loader.loadAsync('/assets/characters/naruto_rigged.glb'),
+  ]);
+  const room = new THREE.Group(); room.add(roomGLTF.scene); scene.add(room);
+  const character = new THREE.Group(); character.add(characterGLTF.scene); scene.add(character);
+  const bounds = object => { object.updateMatrixWorld(true); return new THREE.Box3().setFromObject(object, true); };
+  const sourceRoom = bounds(room);
+  const sourceCharacter = bounds(character);
+  diagnostics.source = {room:sourceRoom.getSize(new THREE.Vector3()).toArray(), character:sourceCharacter.getSize(new THREE.Vector3()).toArray()};
+  // A provisional 12-metre width makes this classroom human-scale.
+  room.scale.setScalar(12/sourceRoom.getSize(new THREE.Vector3()).x);
+  let box = bounds(room), center = box.getCenter(new THREE.Vector3());
+  room.position.set(-center.x, -box.min.y, -center.z);
+  box = bounds(room);
+  character.scale.setScalar(1.7/sourceCharacter.getSize(new THREE.Vector3()).y);
+  let cb = bounds(character), cc = cb.getCenter(new THREE.Vector3());
+  character.position.set(-cc.x, -cb.min.y, -cc.z);
+  let bones = 0;
+  character.traverse(node => {if(node.isBone) bones++;});
+  const skeleton = new THREE.SkeletonHelper(characterGLTF.scene);
+  skeleton.visible = false;
+  skeleton.material.depthTest = false;
+  skeleton.material.transparent = true;
+  scene.add(skeleton);
+  // Find the ground below the spawn instead of assuming the room's bounding floor.
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 2.5, 0), new THREE.Vector3(0,-1,0));
+  const groundHits = ray.intersectObject(room, true);
+  diagnostics.groundHits = groundHits.map(hit => ({y:hit.point.y,name:hit.object.name,normal:hit.face.normal.clone().transformDirection(hit.object.matrixWorld).toArray()}));
+  const ground = groundHits.find(hit => hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > .7);
+  if (ground) character.position.y += ground.point.y;
+  const feet = bounds(character).min.y;
+  function reset() {
+    rig.position.set(0,0,0); rig.rotation.set(0,0,0);
+    camera.position.set(2.4, feet + 1.65, 3.6);
+    controls.target.set(0,feet+.95,0);
+    controls.update();
+  }
+  reset();
+  $('reset').onclick = reset;
+  $('room').onclick = () => {
+    camera.position.set(0, feet+1.65, 5);
+    controls.target.set(0,feet+1.4,-3);
+    controls.update();
+  };
+  $('skeleton').onclick = () => {
+    skeleton.visible = !skeleton.visible;
+    $('skeleton').setAttribute('aria-pressed', String(skeleton.visible));
+    $('skeleton').textContent = skeleton.visible ? 'Hide skeleton' : 'Show skeleton';
+  };
+  for(const id of ['reset','room','skeleton']) $(id).disabled = false;
+  status.textContent = `Scene ready · ${bones} joints · Naruto 1.70 m`;
+  Object.assign(diagnostics, {ready:true,bones,characterHeight:bounds(character).getSize(new THREE.Vector3()).y,roomSize:box.getSize(new THREE.Vector3()).toArray(),feet});
+  const keys = new Set();
+  window.addEventListener('keydown', event => {
+    if (event.target.closest('button,a,input,textarea')) return;
+    if (['KeyW','KeyA','KeyS','KeyD','KeyR'].includes(event.code)) event.preventDefault();
+    keys.add(event.code);
+    if(event.code === 'KeyR' && !renderer.xr.isPresenting) reset();
+  });
+  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('blur', () => keys.clear());
+  const forward = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3();
+  let previous = performance.now();
+  renderer.setAnimationLoop(now => {
+    const dt = Math.min((now-previous)/1000,.05); previous = now;
+    if (!renderer.xr.isPresenting) {
+      camera.getWorldDirection(forward); forward.y=0; forward.normalize();
+      right.crossVectors(forward, camera.up).normalize(); move.set(0,0,0);
+      if(keys.has('KeyW')) move.add(forward);
+      if(keys.has('KeyS')) move.sub(forward);
+      if(keys.has('KeyD')) move.add(right);
+      if(keys.has('KeyA')) move.sub(right);
+      if(move.lengthSq()) {move.normalize().multiplyScalar(dt*2);camera.position.add(move);controls.target.add(move);}
+      controls.update();
+    }
+    renderer.render(scene,camera);
+    diagnostics.drawCalls = renderer.info.render.calls;
+    diagnostics.triangles = renderer.info.render.triangles;
+  });
+  window.addEventListener('resize', () => {
+    camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);
+  });
+  const vr = $('enter-vr');
+  let session = null;
+  const savedPosition = new THREE.Vector3(), savedTarget = new THREE.Vector3();
+  renderer.xr.addEventListener('sessionend', () => {
+    session = null; rig.position.set(0,0,0);
+    camera.position.copy(savedPosition); controls.target.copy(savedTarget);
+    controls.enabled=true;controls.update(); vr.textContent='Enter VR';
+  });
+  if(!window.isSecureContext) {
+    vr.textContent='VR requires HTTPS';
+    $('xr-status').textContent='Open this viewer over HTTPS on your headset. Desktop preview remains available.';
+  } else if(!navigator.xr || !await navigator.xr.isSessionSupported('immersive-vr').catch(() => false)) {
+    vr.textContent='No VR headset detected';
+    $('xr-status').textContent='Open this page in a WebXR-capable headset browser over HTTPS to enter VR.';
+  } else {
+    vr.disabled=false;vr.textContent='Enter VR';
+    $('xr-status').textContent='Stand or sit in a clear space. Head movement is enabled; controller locomotion comes later.';
+    vr.onclick=async()=>{
+      if(session) {await session.end();return;}
+      try {
+        savedPosition.copy(camera.position);savedTarget.copy(controls.target);
+        const requested=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
+        session=requested; controls.enabled=false; keys.clear();
+        rig.position.set(0,feet,3.5); camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+        await renderer.xr.setSession(session);vr.textContent='Exit VR';
+      } catch(error) {
+        if(session) await session.end().catch(()=>{});
+        session=null;rig.position.set(0,0,0);camera.position.copy(savedPosition);controls.target.copy(savedTarget);controls.enabled=true;controls.update();
+        $('xr-status').textContent=`Could not enter VR: ${error.message}`;
+      }
+    };
+  }
+} catch(error) {
+  diagnostics.errors.push(error.message);
+  status.textContent=`Unable to load scene: ${error.message}. Check that both GLB files are in the prototype assets folder.`;
+  $('enter-vr').textContent='Scene unavailable';
+  console.error(error);
+}

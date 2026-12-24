@@ -1,3 +1,22 @@
+# AiClip2VR
+
+A local 3D/WebXR prototype built from a clone of Herk Edit Kit. The first scene
+loads a supplied Naruto character into a supplied Chunin exam environment.
+
+```sh
+npm ci
+npm run dev:vr
+```
+
+Open http://127.0.0.1:4173. See [scene lab setup](vr-viewer/README.md) for local
+asset paths, controls, and headset requirements. Assets stay private and are not
+included in Git. This milestone supports scene inspection and WebXR entry;
+choreography extraction and fight animation are not implemented yet.
+
+The original editing toolkit documentation follows.
+
+---
+
 # Herk Edit Kit
 
 Nate Herk's video-editing kit for **Codex and Claude Code**, built on HyperFrames.
