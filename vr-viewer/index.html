@@ -15,17 +15,31 @@
     <button id="toggle-panel" aria-expanded="false">Scene controls</button>
     <div class="eyebrow">FROM CLIP TO PRESENCE</div>
     <h1>Inside the<br>Chunin exam.</h1>
-    <p>A first step into the scene. Explore the room, inspect Naruto, and find your own perspective.</p>
+    <p>A first step into the scene. Watch two fighters trade an attack, block, and counter from the arena’s side ledge.</p>
     <div id="status" role="status">Loading local models…</div>
     <div class="actions">
-      <button id="reset" disabled>Reset view</button>
-      <button id="room" disabled>Room view</button>
+      <button id="reset" disabled>Ledge view</button>
+      <button id="room" disabled>Arena view</button>
       <button id="skeleton" disabled aria-pressed="false">Show skeleton</button>
     </div>
+    <section class="animation-controls" aria-label="Animation controls">
+      <div class="eyebrow">CHOREOGRAPHED EXCHANGE</div>
+      <div class="actions">
+        <button id="guard" disabled>Fighting stance</button>
+        <button id="punch" disabled>Play exchange</button>
+        <button id="play" disabled>Play</button>
+        <button id="rest" disabled>Rest pose</button>
+      </div>
+      <label for="timeline">Motion timeline</label>
+      <input id="timeline" type="range" min="0" max="4.2" step="0.01" value="0" disabled>
+      <div id="animation-phase">Guard</div>
+      <label for="speed">Playback speed</label>
+      <select id="speed" disabled><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
+    </section>
     <div id="xr"><button id="enter-vr" disabled>Checking VR…</button></div>
     <p id="xr-status" class="fine">Desktop preview works without a headset.</p>
   </aside>
-  <footer><span><b>Drag</b> look around · <b>Scroll</b> zoom · <b>Right-drag</b> pan · <b>WASD</b> move · <b>R</b> reset</span><span>RIGGED CHARACTER / STATIC POSE</span></footer>
+  <footer><span><b>Drag</b> look around · <b>Scroll</b> zoom · <b>Right-drag</b> pan · <b>WASD</b> move · <b>R</b> reset</span><span>TWO FIGHTERS / LEDGE SPECTATOR</span></footer>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

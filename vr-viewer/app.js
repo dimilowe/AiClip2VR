@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createFightAnimation} from './fight-animation.js';
+import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
+import {createChoreography} from './choreography.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const $ = id => document.getElementById(id);
@@ -73,30 +76,90 @@ try {
   const ground = groundHits.find(hit => hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > .7);
   if (ground) character.position.y += ground.point.y;
   const feet = bounds(character).min.y;
+  const characterHeight=bounds(character).getSize(new THREE.Vector3()).y;
+  const opponent=cloneSkeleton(character);
+  opponent.traverse(node=>{
+    if(node.isMesh) {
+      const tint=material=>{const copy=material.clone();copy.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+          if(diffuseColor.r > 0.35 && diffuseColor.g > 0.12 && diffuseColor.g < diffuseColor.r * 0.78 && diffuseColor.b < diffuseColor.g * 0.65) {
+            diffuseColor.rgb = vec3(diffuseColor.b * 0.5, diffuseColor.r * 0.65, diffuseColor.r * 0.9);
+          }`);
+      };copy.customProgramCacheKey=()=> 'blue-opponent-v1';return copy;};
+      node.material=Array.isArray(node.material)?node.material.map(tint):tint(node.material);
+    }
+  });
+  const stageA=new THREE.Group(),stageB=new THREE.Group();
+  stageA.name='Orange fighter';stageB.name='Blue fighter';
+  stageA.add(character);stageB.add(opponent);scene.add(stageA,stageB);
+  stageA.position.z=-.6;stageA.rotation.y=0;
+  stageB.position.z=.6;stageB.rotation.y=Math.PI;
+  stageA.updateMatrixWorld(true);stageB.updateMatrixWorld(true);
+  const opponentSkeleton=new THREE.SkeletonHelper(opponent);
+  opponentSkeleton.visible=false;opponentSkeleton.material.depthTest=false;opponentSkeleton.material.transparent=true;
+  scene.add(opponentSkeleton);
+  // Stand on the existing side balcony, beneath the ceiling and behind its edge.
+  const ledgeProbe=new THREE.Raycaster(new THREE.Vector3(4.5,5.8,1.8),new THREE.Vector3(0,-1,0));
+  const ledgeHit=ledgeProbe.intersectObject(room,true).find(hit=>hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y>.7);
+  if(!ledgeHit || ledgeHit.point.y<feet+1) throw new Error('Could not locate the spectator ledge');
+  const ledgeFloor=ledgeHit.point.y;
+  const ledgePosition=new THREE.Vector3(4.5,ledgeFloor,1.8);
+  diagnostics.ledge={floor:ledgeFloor,position:ledgePosition.toArray(),surface:ledgeHit.object.name};
+  diagnostics.view='ledge';
+
   function reset() {
     rig.position.set(0,0,0); rig.rotation.set(0,0,0);
-    camera.position.set(2.4, feet + 1.65, 3.6);
-    controls.target.set(0,feet+.95,0);
+    camera.position.copy(ledgePosition).add(new THREE.Vector3(0,1.65,0));
+    controls.target.set(0,feet+1.0,0);
+    diagnostics.view='ledge';
     controls.update();
   }
   reset();
   $('reset').onclick = reset;
   $('room').onclick = () => {
-    camera.position.set(0, feet+1.65, 5);
-    controls.target.set(0,feet+1.4,-3);
+    camera.position.set(3.2,feet+1.9,2.1);
+    controls.target.set(0,feet+1.0,0);
+    diagnostics.view='arena';
     controls.update();
   };
   $('skeleton').onclick = () => {
     skeleton.visible = !skeleton.visible;
+    opponentSkeleton.visible=skeleton.visible;
     $('skeleton').setAttribute('aria-pressed', String(skeleton.visible));
     $('skeleton').textContent = skeleton.visible ? 'Hide skeleton' : 'Show skeleton';
   };
   for(const id of ['reset','room','skeleton']) $(id).disabled = false;
-  status.textContent = `Scene ready · ${bones} joints · Naruto 1.70 m`;
-  Object.assign(diagnostics, {ready:true,bones,characterHeight:bounds(character).getSize(new THREE.Vector3()).y,roomSize:box.getSize(new THREE.Vector3()).toArray(),feet});
+  status.textContent = `Two fighters · Orange vs Blue`;
+  Object.assign(diagnostics, {bones,characterHeight,fighters:2,roomSize:box.getSize(new THREE.Vector3()).toArray(),feet});
+  const fighterA=createFightAnimation(character,feet,stageA);
+  const fighterB=createFightAnimation(opponent,feet,stageB);
+  const fight=createChoreography(fighterA,fighterB);
+  diagnostics.fighterA=fighterA.state;diagnostics.fighterB=fighterB.state;
+  diagnostics.animation = fight.state;
+  diagnostics.boneMapping = fighterA.mapping;
+  const syncPlayback = () => {
+    $('play').textContent = fight.state.playing ? 'Pause' : 'Play';
+    $('timeline').value = String(fight.state.time);
+    $('animation-phase').textContent = `${fight.state.phase} · ${fight.state.time.toFixed(2)} / ${fight.state.duration.toFixed(2)} s`;
+  };
+  $('guard').onclick=()=>{fight.guard();syncPlayback();};
+  $('punch').onclick=()=>{fight.start();syncPlayback();};
+  $('play').onclick=()=>{fight.toggle();syncPlayback();};
+  $('rest').onclick=()=>{fight.rest();syncPlayback();};
+  $('timeline').oninput=event=>{fight.seek(Number(event.target.value));syncPlayback();};
+  $('speed').onchange=event=>{fight.state.speed=Number(event.target.value);};
+  for(const id of ['guard','punch','play','rest','timeline','speed']) $(id).disabled=false;
+  syncPlayback();
+  diagnostics.ready=true;
+  // A controller trigger works inside immersive VR, where the HTML panel is absent.
+  for(let i=0;i<2;i++){
+    const controller=renderer.xr.getController(i);
+    controller.addEventListener('selectstart',()=>{fight.toggle();syncPlayback();});
+    rig.add(controller);
+  }
   const keys = new Set();
   window.addEventListener('keydown', event => {
-    if (event.target.closest('button,a,input,textarea')) return;
+    if (event.target.closest('button,a,input,textarea,select')) return;
     if (['KeyW','KeyA','KeyS','KeyD','KeyR'].includes(event.code)) event.preventDefault();
     keys.add(event.code);
     if(event.code === 'KeyR' && !renderer.xr.isPresenting) reset();
@@ -117,6 +180,8 @@ try {
       if(move.lengthSq()) {move.normalize().multiplyScalar(dt*2);camera.position.add(move);controls.target.add(move);}
       controls.update();
     }
+    fight.update(dt);
+    syncPlayback();
     renderer.render(scene,camera);
     diagnostics.drawCalls = renderer.info.render.calls;
     diagnostics.triangles = renderer.info.render.triangles;
@@ -128,7 +193,7 @@ try {
   let session = null;
   const savedPosition = new THREE.Vector3(), savedTarget = new THREE.Vector3();
   renderer.xr.addEventListener('sessionend', () => {
-    session = null; rig.position.set(0,0,0);
+    session = null; rig.position.set(0,0,0);rig.rotation.set(0,0,0);
     camera.position.copy(savedPosition); controls.target.copy(savedTarget);
     controls.enabled=true;controls.update(); vr.textContent='Enter VR';
   });
@@ -140,18 +205,19 @@ try {
     $('xr-status').textContent='Open this page in a WebXR-capable headset browser over HTTPS to enter VR.';
   } else {
     vr.disabled=false;vr.textContent='Enter VR';
-    $('xr-status').textContent='Stand or sit in a clear space. Head movement is enabled; controller locomotion comes later.';
+    $('xr-status').textContent='You will watch from the side ledge. Physical head movement is enabled; look down toward the arena. Use a controller trigger to pause or replay.';
     vr.onclick=async()=>{
       if(session) {await session.end();return;}
       try {
         savedPosition.copy(camera.position);savedTarget.copy(controls.target);
         const requested=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
         session=requested; controls.enabled=false; keys.clear();
-        rig.position.set(0,feet,3.5); camera.position.set(0,0,0);camera.rotation.set(0,0,0);
-        await renderer.xr.setSession(session);vr.textContent='Exit VR';
+        rig.position.copy(ledgePosition);rig.rotation.set(0,Math.atan2(ledgePosition.x,ledgePosition.z),0);
+        camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+        await renderer.xr.setSession(session);fight.start();vr.textContent='Exit VR';
       } catch(error) {
         if(session) await session.end().catch(()=>{});
-        session=null;rig.position.set(0,0,0);camera.position.copy(savedPosition);controls.target.copy(savedTarget);controls.enabled=true;controls.update();
+        session=null;rig.position.set(0,0,0);rig.rotation.set(0,0,0);camera.position.copy(savedPosition);controls.target.copy(savedTarget);controls.enabled=true;controls.update();
         $('xr-status').textContent=`Could not enter VR: ${error.message}`;
       }
     };
