@@ -20,7 +20,8 @@
     "validate:short-form": "node .claude/skills/short-form-edit/scripts/validate-plan.mjs",
     "validate:footage": "node .claude/skills/short-form-edit/scripts/validate-footage.mjs",
     "preflight:all": "node scripts/preflight-all.mjs",
-    "dev:vr": "node scripts/serve-vr.mjs"
+    "dev:vr": "node scripts/serve-vr.mjs",
+    "dev:vr:wireless": "node scripts/start-vr-wireless.mjs"
   },
   "engines": {
     "node": ">=22"

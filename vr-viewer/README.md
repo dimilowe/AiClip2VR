@@ -71,3 +71,25 @@ CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node 
 ```
 
 Review frames and verification notes stay under the gitignored prototype project.
+
+## Temporary wireless headset link
+
+With the user's approval to relay the viewer/models through Cloudflare, install
+Cloudflare's official `cloudflared` client and run:
+
+```sh
+CLOUDFLARED_PATH=/path/to/cloudflared npm run dev:vr:wireless
+```
+
+This starts a separate, loopback-only server on a temporary port and prints a
+random access code and an HTTPS `trycloudflare.com` URL. Open that URL in the
+headset browser, enter the code, then select Enter VR after the scene loads.
+Either controller trigger pauses/resumes/replays the exchange. The desktop
+server on port 4173 is independent and stays available.
+
+The URL is externally reachable; access to app files and the two active models
+requires pairing. Other private assets are not served. Traffic passes through
+Cloudflare. Authentication uses an HttpOnly session cookie, Secure on the HTTPS
+relay, with failed-code rate limiting. Keep the URL/code private. Stop the
+wireless process with Ctrl+C to close its server and tunnel. Restarting generates
+a new URL and code. This is temporary development access, not a deployment.
