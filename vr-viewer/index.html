@@ -15,23 +15,26 @@
     <button id="toggle-panel" aria-expanded="false">Scene controls</button>
     <div class="eyebrow">FROM CLIP TO PRESENCE</div>
     <h1>Inside the<br>Chunin exam.</h1>
-    <p>A first step into the scene. Watch two fighters trade an attack, block, and counter from the arena’s side ledge.</p>
+    <p>A first step into the scene. A fast combination, a close dodge, and a driving finish. Pick a ledge or ringside viewpoint, then enter VR from that spot.</p>
     <div id="status" role="status">Loading local models…</div>
     <div class="actions">
       <button id="reset" disabled>Ledge view</button>
       <button id="room" disabled>Arena view</button>
+      <button id="ringside" disabled>Ringside view</button>
       <button id="skeleton" disabled aria-pressed="false">Show skeleton</button>
     </div>
     <section class="animation-controls" aria-label="Animation controls">
-      <div class="eyebrow">CHOREOGRAPHED EXCHANGE</div>
+      <div class="eyebrow">ANIME MOTION / PASS 03</div>
       <div class="actions">
         <button id="guard" disabled>Fighting stance</button>
         <button id="punch" disabled>Play exchange</button>
         <button id="play" disabled>Play</button>
+        <button id="loop" disabled aria-pressed="false">Loop exchange</button>
+        <button id="effects" disabled aria-pressed="true">Impact effects</button>
         <button id="rest" disabled>Rest pose</button>
       </div>
       <label for="timeline">Motion timeline</label>
-      <input id="timeline" type="range" min="0" max="4.2" step="0.01" value="0" disabled>
+      <input id="timeline" type="range" min="0" max="8.8" step="0.01" value="0" disabled>
       <div id="animation-phase">Guard</div>
       <label for="speed">Playback speed</label>
       <select id="speed" disabled><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>

@@ -20,19 +20,55 @@ try {
   await page.getByRole('button',{name:'Pause',exact:true}).click();
   const paused=await page.evaluate(()=>window.sceneLab.animation.time);
   await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>window.sceneLab.animation.time),paused);
+  await page.getByRole('button',{name:'Ringside view',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.sceneLab.view),'ringside');
+  assert.ok(await page.evaluate(()=>Math.abs(window.sceneLab.camera.position[0]-1.45)<.001));
+  await page.waitForTimeout(250);await page.screenshot({path:`${output}/ringside-view.png`});
   const samples=[];
   await page.getByRole('button',{name:'Arena view',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.sceneLab.view),'arena');
-  for(const [name,time] of [['guard',0],['windup',1.05],['block',1.37],['counter',2.62],['recovery',3.25],['reset',4.2]]) {
+  for(const [name,time] of [['guard',0],['windup',.78],['block',1.09],['counter',1.95],['dodge',2.75],['clash',3.70],['jab',4.34],['cross',4.64],['retreat',5.25],['finish',5.95],['recovery',7.15],['reset',8.8]]) {
     await page.locator('#timeline').evaluate((el,t)=>{el.value=String(t);el.dispatchEvent(new Event('input',{bubbles:true}));},time);
     await page.waitForTimeout(100);
     const state=await page.evaluate(()=>({...window.sceneLab.animation}));
-    assert.ok(state.maxFootDrift<.0001,`Feet moved during ${name}`);
+    assert.ok(state.maxFootDrift<.012,`Feet moved during ${name}`);
     assert.ok(Math.abs(state.time-time)<.001);
     if(name==='block')assert.ok(state.blockGap>.06 && state.blockGap<.14,`Block gap ${state.blockGap}`);
+    if(name==='dodge')assert.ok(state.dodgeOffset<-.25,'Dodge must move the torso sideways');
+    if(name==='windup')assert.ok(state.footTravel>.13,'Windup must lift/position the lead foot');
+    if(name==='clash')assert.ok(state.blockGap>.06 && state.blockGap<.16,`Final clash gap ${state.blockGap}`);
+    if(name==='jab')assert.ok(state.counterGap>.06 && state.counterGap<.16,`Lead jab gap ${state.counterGap}`);
+    if(name==='cross'||name==='finish')assert.ok(state.blockGap>.06 && state.blockGap<.17,`Combination gap ${state.blockGap}`);
     if(name==='counter')assert.ok(state.counterGap>.06 && state.counterGap<.14,`Counter gap ${state.counterGap}`);
     samples.push({name,...state});await page.screenshot({path:`${output}/exchange-${name}.png`});
   }
+  const sweep=await page.evaluate(()=>{
+    let maxError=0,minFootHeight=Infinity;
+    const el=document.querySelector('#timeline');
+    for(let i=0;i<=88;i++){
+      el.value=String(i/10);el.dispatchEvent(new Event('input',{bubbles:true}));
+      maxError=Math.max(maxError,window.sceneLab.animation.maxFootDrift);
+      for(const actor of [window.sceneLab.fighterA,window.sceneLab.fighterB])for(const foot of actor.feet)minFootHeight=Math.min(minFootHeight,foot[1]);
+    }
+    return {maxError,minFootHeight};
+  });
+  assert.ok(sweep.maxError<.012,`Leg target error ${sweep.maxError}`);
+  assert.ok(sweep.minFootHeight>scene.feet,'Ankles must remain above the arena floor');
+  await page.locator('#timeline').evaluate(el=>{el.value='2.75';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.mouse.move(1000,600);await page.mouse.down();await page.mouse.move(1250,600,{steps:12});await page.mouse.up();
+  await page.waitForTimeout(400);await page.screenshot({path:`${output}/anime-side-dodge.png`});
+  await page.getByRole('button',{name:'Arena view',exact:true}).click();
+  await page.getByRole('button',{name:'Impact effects',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.sceneLab.effects.enabled),false);
+  await page.getByRole('button',{name:'Impact effects',exact:true}).click();
+  await page.getByRole('button',{name:'Loop exchange',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.sceneLab.animation.loop),true);
+  await page.locator('#timeline').evaluate(el=>{el.value=String(Number(el.max)-.06);el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await page.waitForFunction(()=>window.sceneLab.animation.playing&&window.sceneLab.animation.time<1,null,{timeout:5000});
+  await page.getByRole('button',{name:'Pause',exact:true}).click();
+  await page.getByRole('button',{name:'Loop exchange',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.sceneLab.animation.loop),false);
   await page.getByRole('button',{name:'Show skeleton',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Hide skeleton',exact:true}).getAttribute('aria-pressed'),'true');
   await page.screenshot({path:`${output}/exchange-skeletons.png`});
@@ -53,5 +89,5 @@ try {
   const missing=await browser.newPage();await missing.route('**/assets/characters/naruto_rigged.glb',route=>route.fulfill({status:404,body:'Missing model'}));
   await missing.goto('http://127.0.0.1:4173');await missing.waitForFunction(()=>window.sceneLab?.errors.length>0);
   assert.match(await missing.locator('#status').innerText(),/Unable to load scene/);assert.equal(await missing.locator('#reset').isDisabled(),true);
-  console.log(JSON.stringify({passed:true,scene,samples,checks:['two independent rigs','raised ledge spawn','paired block/parry contact','stationary feet','exchange playback and completion','pause','scrubbing','slow motion','skeletons','viewpoints','mobile','missing asset']},null,2));
+  console.log(JSON.stringify({passed:true,scene,samples,sweep,checks:['two independent rigs','raised ledge spawn','paired block/parry contact','foot target tracking','lateral dodge','effects toggle','loop toggle','jab-cross contact','finisher contact','exchange playback and completion','pause','scrubbing','slow motion','skeletons','viewpoints','mobile','missing asset']},null,2));
 } finally {await browser.close();}

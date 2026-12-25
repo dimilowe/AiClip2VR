@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import {alignVRView} from './xr-viewpoint.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createFightAnimation} from './fight-animation.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
+import {createFightEffects} from './fight-effects.js';
 import {createChoreography} from './choreography.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
@@ -30,6 +32,7 @@ try {
   const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, .025, 150);
   const rig = new THREE.Group();
   rig.add(camera);
+  let pendingVRView=null;
   scene.add(rig);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -92,8 +95,8 @@ try {
   const stageA=new THREE.Group(),stageB=new THREE.Group();
   stageA.name='Orange fighter';stageB.name='Blue fighter';
   stageA.add(character);stageB.add(opponent);scene.add(stageA,stageB);
-  stageA.position.z=-.6;stageA.rotation.y=0;
-  stageB.position.z=.6;stageB.rotation.y=Math.PI;
+  stageA.position.z=-.75;stageA.rotation.y=0;
+  stageB.position.z=.75;stageB.rotation.y=Math.PI;
   stageA.updateMatrixWorld(true);stageB.updateMatrixWorld(true);
   const opponentSkeleton=new THREE.SkeletonHelper(opponent);
   opponentSkeleton.visible=false;opponentSkeleton.material.depthTest=false;opponentSkeleton.material.transparent=true;
@@ -122,22 +125,38 @@ try {
     diagnostics.view='arena';
     controls.update();
   };
+  $('ringside').onclick=()=>{
+    camera.position.set(1.45,feet+1.55,.15);
+    controls.target.set(0,feet+1.15,0);
+    diagnostics.view='ringside';controls.update();
+  };
+  Object.defineProperty(diagnostics,'camera',{enumerable:true,get:()=>({position:camera.position.toArray(),quaternion:camera.quaternion.toArray()})});
   $('skeleton').onclick = () => {
     skeleton.visible = !skeleton.visible;
     opponentSkeleton.visible=skeleton.visible;
     $('skeleton').setAttribute('aria-pressed', String(skeleton.visible));
     $('skeleton').textContent = skeleton.visible ? 'Hide skeleton' : 'Show skeleton';
   };
-  for(const id of ['reset','room','skeleton']) $(id).disabled = false;
+  for(const id of ['reset','room','ringside','skeleton']) $(id).disabled = false;
   status.textContent = `Two fighters · Orange vs Blue`;
   Object.assign(diagnostics, {bones,characterHeight,fighters:2,roomSize:box.getSize(new THREE.Vector3()).toArray(),feet});
   const fighterA=createFightAnimation(character,feet,stageA);
   const fighterB=createFightAnimation(opponent,feet,stageB);
   const fight=createChoreography(fighterA,fighterB);
   diagnostics.fighterA=fighterA.state;diagnostics.fighterB=fighterB.state;
+  const effects=createFightEffects(scene,feet);
+  diagnostics.effects=effects.state;
+  $('effects').disabled=false;
+  $('effects').onclick=()=>{const enabled=effects.toggle();$('effects').setAttribute('aria-pressed',String(enabled));};
+  $('loop').disabled=false;
+  $('loop').onclick=()=>{$('loop').setAttribute('aria-pressed',String(fight.toggleLoop()));};
+  $('timeline').max=String(fight.state.duration);
   diagnostics.animation = fight.state;
   diagnostics.boneMapping = fighterA.mapping;
+  let lastPlayback='';
   const syncPlayback = () => {
+    const key=`${fight.state.time}:${fight.state.playing}:${fight.state.mode}`;
+    if(key===lastPlayback)return;lastPlayback=key;
     $('play').textContent = fight.state.playing ? 'Pause' : 'Play';
     $('timeline').value = String(fight.state.time);
     $('animation-phase').textContent = `${fight.state.phase} · ${fight.state.time.toFixed(2)} / ${fight.state.duration.toFixed(2)} s`;
@@ -168,8 +187,24 @@ try {
   window.addEventListener('blur', () => keys.clear());
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3();
   let previous = performance.now();
-  renderer.setAnimationLoop(now => {
+  renderer.setAnimationLoop((now,xrFrame) => {
     const dt = Math.min((now-previous)/1000,.05); previous = now;
+    if(pendingVRView&&xrFrame){
+      try {
+        const referenceSpace=renderer.xr.getReferenceSpace();
+        const pose=referenceSpace?xrFrame.getViewerPose(referenceSpace):null;
+        if(pose){
+          const alignment=alignVRView(pendingVRView.position,pendingVRView.quaternion,pose.transform.position,pose.transform.orientation);
+          rig.position.copy(alignment.position);rig.quaternion.copy(alignment.quaternion);
+          diagnostics.vrEntry={eyePosition:pendingVRView.position.toArray(),calibrated:true};
+          pendingVRView=null;
+        }
+      } catch(error){
+        // Keep rendering with the finite provisional pose instead of blanking VR.
+        diagnostics.vrEntry={calibrated:false,error:error.message};
+        pendingVRView=null;console.warn('XR alignment fallback:',error.message);
+      }
+    }
     if (!renderer.xr.isPresenting) {
       camera.getWorldDirection(forward); forward.y=0; forward.normalize();
       right.crossVectors(forward, camera.up).normalize(); move.set(0,0,0);
@@ -181,6 +216,7 @@ try {
       controls.update();
     }
     fight.update(dt);
+    effects.update(fight.state.time,fighterA.state,fighterB.state,fight.state.mode==='rest');
     syncPlayback();
     renderer.render(scene,camera);
     diagnostics.drawCalls = renderer.info.render.calls;
@@ -191,8 +227,9 @@ try {
   });
   const vr = $('enter-vr');
   let session = null;
-  const savedPosition = new THREE.Vector3(), savedTarget = new THREE.Vector3();
+  const savedPosition = new THREE.Vector3(), savedTarget = new THREE.Vector3(), savedQuaternion=new THREE.Quaternion();
   renderer.xr.addEventListener('sessionend', () => {
+    pendingVRView=null;
     session = null; rig.position.set(0,0,0);rig.rotation.set(0,0,0);
     camera.position.copy(savedPosition); controls.target.copy(savedTarget);
     controls.enabled=true;controls.update(); vr.textContent='Enter VR';
@@ -205,18 +242,22 @@ try {
     $('xr-status').textContent='Open this page in a WebXR-capable headset browser over HTTPS to enter VR.';
   } else {
     vr.disabled=false;vr.textContent='Enter VR';
-    $('xr-status').textContent='You will watch from the side ledge. Physical head movement is enabled; look down toward the arena. Use a controller trigger to pause or replay.';
+    $('xr-status').textContent='Enter VR keeps your current viewing position and facing direction. Choose Ringside view for a close-up first. A controller trigger pauses or replays.';
     vr.onclick=async()=>{
       if(session) {await session.end();return;}
       try {
-        savedPosition.copy(camera.position);savedTarget.copy(controls.target);
+        controls.update();
+        savedPosition.copy(camera.position);savedTarget.copy(controls.target);savedQuaternion.copy(camera.quaternion);
         const requested=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
         session=requested; controls.enabled=false; keys.clear();
-        rig.position.copy(ledgePosition);rig.rotation.set(0,Math.atan2(ledgePosition.x,ledgePosition.z),0);
+        pendingVRView={position:savedPosition.clone(),quaternion:savedQuaternion.clone()};
+        const initial=alignVRView(savedPosition,savedQuaternion,{x:0,y:1.65,z:0},{x:0,y:0,z:0,w:1});
+        rig.position.copy(initial.position);rig.quaternion.copy(initial.quaternion);
         camera.position.set(0,0,0);camera.rotation.set(0,0,0);
         await renderer.xr.setSession(session);fight.start();vr.textContent='Exit VR';
       } catch(error) {
         if(session) await session.end().catch(()=>{});
+        pendingVRView=null;
         session=null;rig.position.set(0,0,0);rig.rotation.set(0,0,0);camera.position.copy(savedPosition);controls.target.copy(savedTarget);controls.enabled=true;controls.update();
         $('xr-status').textContent=`Could not enter VR: ${error.message}`;
       }

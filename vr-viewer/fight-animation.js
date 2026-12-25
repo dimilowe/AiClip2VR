@@ -3,6 +3,7 @@ import * as THREE from 'three';
 // Mapping for the supplied naruto_rigged.glb, established from joint hierarchy
 // and bind-pose world positions. This is not a general humanoid auto-mapper.
 const MAP = {
+  pelvis:'ID23', leftThigh:'ID103',leftKnee:'ID104',rightThigh:'ID108',rightKnee:'ID109',
   spine:'ID24', chest:'ID26', neck:'ID27', head:'ID28',
   rightUpper:'ID80', rightElbow:'ID81', rightWrist:'ID82',
   leftUpper:'ID56', leftElbow:'ID57', leftWrist:'ID58',
@@ -21,7 +22,10 @@ export function createFightAnimation(character, floor, frame = null) {
   }));
   const rest = new Map([...bones.values()].map(b => [b,b.quaternion.clone()]));
   character.updateMatrixWorld(true);
+  const restPelvis=rig.pelvis.position.clone();
+  const restFootOrientation=[rig.leftFoot,rig.rightFoot].map(b=>b.getWorldQuaternion(new THREE.Quaternion()));
   const restFoot = [rig.leftFoot,rig.rightFoot].map(b => b.getWorldPosition(new THREE.Vector3()));
+  const localFeet=restFoot.map(p=>frame?frame.worldToLocal(p.clone()):p.clone());
   const curls=[];
   // Leave metacarpals in place; curl the three phalanges of each finger.
   for(const start of [59,63,67,71,75,83,87,91,95,99]) {
@@ -94,11 +98,28 @@ export function createFightAnimation(character, floor, frame = null) {
   }
   function apply() {
     for(const [bone,q] of rest) bone.quaternion.copy(q);
+    rig.pelvis.position.copy(restPelvis);
     if(state.mode==='rest') {character.updateMatrixWorld(true);state.phase='Rest pose';return;}
     const pose=state.mode==='external' ? customPose : sample(state.mode==='guard'?0:state.time);
+    const body=pose.body || [0,0,0];
+    character.updateMatrixWorld(true);
+    const hip=rig.pelvis.getWorldPosition(new THREE.Vector3());
+    const displacement=V(...body);
+    if(frame)displacement.applyQuaternion(frame.getWorldQuaternion(new THREE.Quaternion()));
+    hip.add(displacement);rig.pelvis.position.copy(rig.pelvis.parent.worldToLocal(hip));
+    character.updateMatrixWorld(true);
+    const footOffsets=[pose.leftFoot||[0,0,0],pose.rightFoot||[0,0,0]];
+    const footTargets=localFeet.map((p,i)=>toWorld(p.clone().add(V(...footOffsets[i]))));
+    arm(rig.leftThigh,rig.leftKnee,rig.leftFoot,footTargets[0],toWorld(V(.16,floor+.45,.9)));
+    arm(rig.rightThigh,rig.rightKnee,rig.rightFoot,footTargets[1],toWorld(V(-.16,floor+.45,.9)));
+    [rig.leftFoot,rig.rightFoot].forEach((bone,i)=>{
+      bone.quaternion.copy(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(restFootOrientation[i]));
+      character.updateMatrixWorld(true);
+    });
     worldRotate(rig.spine,V(0,1,0),pose.twist*.4);
     worldRotate(rig.chest,V(0,1,0),pose.twist*.6);
     worldRotate(rig.head,V(0,1,0),-pose.twist*.7);
+    if(pose.roll) worldRotate(rig.spine,V(0,0,1),pose.roll);
     if(pose.lean) worldRotate(rig.chest,V(1,0,0),pose.lean);
     const target=toWorld(pose.hand.clone().add(V(0,floor,0)));
     const left=toWorld((pose.left || V(.17,1.38,.25)).clone().add(V(0,floor,0)));
@@ -107,7 +128,10 @@ export function createFightAnimation(character, floor, frame = null) {
     for(const {bone,axis,angle} of curls) bone.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
     character.updateMatrixWorld(true);
     state.phase=pose.phase;
-    state.footDrift=Math.max(...[rig.leftFoot,rig.rightFoot].map((b,i)=>b.getWorldPosition(new THREE.Vector3()).distanceTo(restFoot[i])));
+    state.footDrift=Math.max(...[rig.leftFoot,rig.rightFoot].map((b,i)=>b.getWorldPosition(new THREE.Vector3()).distanceTo(footTargets[i])));
+    state.footTravel=Math.max(...footOffsets.map(v=>Math.hypot(...v)));
+    state.feet=[rig.leftFoot,rig.rightFoot].map(b=>b.getWorldPosition(new THREE.Vector3()).toArray());
+    state.bodyOffset=[...body];
     const localWrist=rig.rightWrist.getWorldPosition(new THREE.Vector3());
     if(frame) frame.worldToLocal(localWrist);
     state.extension=localWrist.z;

@@ -17,15 +17,19 @@ Required local files (gitignored):
 
 The scene contains two independently rigged instances of the supplied Naruto
 model, with orange and blue clothing to distinguish them. No second download
-is required. Ledge view is the default; Arena view moves closer for inspection.
+is required. Ledge view is the default; Arena view moves closer for inspection,
+and Ringside view places you beside the action.
 Drag to orbit, scroll to zoom, right-drag to pan, WASD to translate the view,
 and R to return to the ledge. Desktop navigation has no collision detection.
 The skeleton toggle shows both rigs.
 
-Play exchange starts a 4.2-second sequence: face off, orange punch, blue block,
-blue counterpunch, orange parry, and return to guard. Play/Pause, scrubbing, and
+Play exchange starts a 8.8-second sequence: crouched guard, orange step-in
+punch, blue block, counter/parry, a high strike that orange ducks sideways, a
+returning strike, jab-cross combination, defensive retreat, and a driving final
+clash before stepping back into guard. Play/Pause, scrubbing, and
 1× / 0.5× / 0.25× playback are available. Fighting stance resets the exchange;
-Rest pose restores both source poses.
+Rest pose restores both source poses. Loop exchange repeats continuously and is
+off by default. Guard hands follow the torso during footwork.
 
 The choreography is authored locally with a shared clock, model-specific bone
 mapping, and two-bone arm IK. No animation service or downloaded motion is used.
@@ -41,12 +45,17 @@ proxy or device-development port forwarding. For a LAN reverse proxy, start
 with `HOST=0.0.0.0 npm run dev:vr`; only share the app with intended devices.
 Plain HTTP on a LAN address will generally not enable WebXR.
 
-Enter VR requests a local-floor reference space and starts the exchange.
-The spectator's floor is the existing side ledge at approximately y=3.52 m,
-with the fighters on the arena floor at y=0.99 m. Natural head movement provides
-6DoF; the viewer should look down toward the fight. Either controller trigger
-pauses/resumes or replays the completed exchange. Desktop pose is restored on
-exit. Headset hardware validation remains required.
+Enter VR preserves the preview camera's selected eye position and horizontal
+facing direction. Move/zoom the preview first, or choose Ringside view for an
+immediate close-up. The first tracked headset pose calibrates the viewer rig,
+including real seated/standing eye height and initial head position. Real head
+pitch and roll remain natural; the preview's camera tilt is not imposed on VR.
+Physical head movement remains 1:1. The exchange starts after entry.
+
+Ledge view remains an optional preset: its floor is approximately y=3.52 m,
+above the arena floor at y=0.99 m. Either controller trigger pauses/resumes or
+replays the exchange. Exit restores the chosen desktop view. Alignment math has
+unit coverage; the new entry behavior needs an actual headset check.
 
 Controller locomotion, teleportation, general animation retargeting, and
 reference-footage choreography reconstruction remain future stages.
@@ -56,11 +65,13 @@ private downloaded assets to the repository.
 
 ## Custom motion scope
 
-The exchange coordinates arms, head, torso twist, and a small defensive recoil.
-Legs remain in their original stance to preserve foot contact. Paired wrist
-positions keep roughly 10 cm separation at the two staged contacts, allowing
-space for the hand meshes. This is authored blocking, not collision/impact
-physics or a full-body combat performance. The motion module assumes the
+The exchange coordinates hips, bent knees, foot lifts and plants, arms, head,
+torso twist, and recoil. Two-bone leg IK tracks authored ankle targets while
+preserving the source sole orientation. Paired wrists keep approximately 10 cm
+separation at six staged contacts, allowing space for the hand meshes.
+Impact effects toggles small world-space rings/streaks, narrow strike ribbons, and landing dust. There
+is no camera shake, global flash, or audio. This remains a hand-authored motion
+study with approximate contacts, not collision physics or captured choreography. The motion module assumes the
 supplied Naruto rig at the staged scale; its target points follow each actor's
 position and facing direction.
 

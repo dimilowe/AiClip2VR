@@ -11,7 +11,8 @@ npm run dev:vr
 Open http://127.0.0.1:4173. See [scene lab setup](vr-viewer/README.md) for local
 asset paths, controls, and headset requirements. Assets stay private and are not
 included in Git. This milestone supports scene inspection and WebXR entry;
-a custom two-fighter exchange, playback controls, and a raised spectator
+a custom two-fighter exchange with footwork, a dodge, optional impact effects,
+playback controls, and a raised spectator
 viewpoint are included. Choreography extraction from reference clips is not
 implemented yet.
 
